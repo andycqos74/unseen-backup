@@ -102,3 +102,12 @@ textarea { font-family: ui-monospace, monospace; }
   background: var(--code-bg); color: var(--code-text); padding: 0.6rem 1.2rem; border-radius: 999px;
   transition: transform 0.25s; max-width: 80vw; z-index: 50; }
 #toast.show { transform: translateX(-50%) translateY(0); }
+
+/* Section tabs (client page: Backups / Remote tools). */
+.tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin: 1.5rem 0 0.5rem; }
+.tabs a { padding: 0.5rem 0.9rem; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 600; }
+.tabs a:hover { color: var(--text); text-decoration: none; }
+.tabs a.active { color: var(--text); border-bottom-color: var(--accent); }
+.card .label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.stat-sm { font-size: 1.05rem; font-weight: 600; margin: 0.2rem 0; }
+#health .card .muted { font-size: 0.85rem; }
