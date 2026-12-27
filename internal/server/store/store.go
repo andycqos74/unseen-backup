@@ -609,6 +609,22 @@ func (s *Store) CreateRun(jobID, agentID, mode, status string) (string, error) {
 	return id, err
 }
 
+// CreateRestoreRun records a running restore of snapshotID onto agentID.
+func (s *Store) CreateRestoreRun(jobID, agentID, snapshotID string) (string, error) {
+	id, t := NewID(), now()
+	_, err := s.db.Exec(`INSERT INTO runs (id, job_id, agent_id, mode, status, snapshot_id, created_at, started_at) VALUES (?,?,?,?,?,?,?,?)`,
+		id, jobID, agentID, proto.ModeRestore, proto.RunRunning, snapshotID, t, t)
+	return id, err
+}
+
+// RestoreRunning reports whether agentID is restoring snapshotID right now.
+func (s *Store) RestoreRunning(agentID, snapshotID string) bool {
+	var ok bool
+	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM runs WHERE agent_id = ? AND snapshot_id = ? AND mode = ? AND status = ?)`,
+		agentID, snapshotID, proto.ModeRestore, proto.RunRunning).Scan(&ok)
+	return err == nil && ok
+}
+
 func (s *Store) GetRun(id string) (*Run, error) {
 	var r Run
 	err := s.db.QueryRow(`SELECT id, job_id, agent_id, mode, status, snapshot_id, error, stats, progress, created_at, started_at, finished_at

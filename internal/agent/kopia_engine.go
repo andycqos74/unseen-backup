@@ -240,27 +240,36 @@ func (a *Agent) doKopiaRestore(ctx context.Context, cmd proto.Restore) (proto.Ru
 	if err != nil {
 		return stats, err
 	}
-	type item struct{ src, manifestPath string }
+	type item struct {
+		src, manifestPath string
+		root              *proto.KopiaSnapshot // set when Kopia won't restore the root's own attributes
+	}
 	var items []item
-	for _, ks := range cmd.Kopia {
+	for i := range cmd.Kopia {
+		ks := cmd.Kopia[i]
+		whole := item{src: ks.ID}
+		if ks.ID == ks.Root && ks.Mode != "" { // by object ID: another client's snapshot
+			whole.root = &ks
+		}
 		base := strings.TrimRight(strings.ReplaceAll(ks.Path, `\`, "/"), "/")
 		trimmedBase := strings.TrimLeft(base, "/")
+		whole.manifestPath = base
 		if len(cmd.Paths) == 0 {
-			items = append(items, item{ks.ID, base})
+			items = append(items, whole)
 			continue
 		}
 		for _, sel := range cmd.Paths {
 			sel = strings.Trim(sel, "/")
 			switch {
 			case sel == "" || sel == trimmedBase || strings.HasPrefix(trimmedBase, sel+"/"):
-				items = append(items, item{ks.ID, base}) // the whole source
+				items = append(items, whole)
 			case strings.HasPrefix(sel, trimmedBase+"/"):
 				rel := sel[len(trimmedBase)+1:]
 				mp := sel
 				if !(len(sel) > 1 && sel[1] == ':') {
 					mp = "/" + sel
 				}
-				items = append(items, item{ks.ID + "/" + rel, mp})
+				items = append(items, item{src: ks.ID + "/" + rel, manifestPath: mp})
 			}
 		}
 	}
@@ -270,6 +279,10 @@ func (a *Agent) doKopiaRestore(ctx context.Context, cmd proto.Restore) (proto.Ru
 	for _, it := range items {
 		target, err := restoreTarget(it.manifestPath, cmd.TargetDir)
 		if err != nil {
+			return stats, err
+		}
+		// Kopia creates missing parents for a directory, but not for a file.
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return stats, err
 		}
 		args := []string{"snapshot", "restore", it.src, target, "--ignore-permission-errors"}
@@ -283,6 +296,18 @@ func (a *Agent) doKopiaRestore(ctx context.Context, cmd proto.Restore) (proto.Ru
 		}
 		if err != nil {
 			return stats, err
+		}
+		if it.root != nil && runtime.GOOS != "windows" {
+			mode, err := strconv.ParseUint(it.root.Mode, 8, 32)
+			if err == nil {
+				err = os.Chmod(target, os.FileMode(mode).Perm())
+			}
+			if cerr := os.Lchown(target, int(it.root.UID), int(it.root.GID)); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				a.runLog(cmd.RunID, "warn", target+": permissions not fully restored: "+err.Error())
+			}
 		}
 		if m := restoredRe.FindSubmatch(out); m != nil {
 			n, _ := strconv.ParseInt(string(m[1]), 10, 64)

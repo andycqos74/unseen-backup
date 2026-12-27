@@ -97,6 +97,16 @@ func (a *Agent) doRestore(ctx context.Context, cmd proto.Restore) (proto.RunStat
 
 	progress := a.newProgressReporter(cmd.RunID, "restoring")
 	var done, doneBytes int64
+	chownWarned := false
+	restoreOwner := func(e proto.ManifestEntry, target string) {
+		if runtime.GOOS == "windows" || (e.UID == 0 && e.GID == 0) {
+			return
+		}
+		if err := os.Lchown(target, int(e.UID), int(e.GID)); err != nil && !chownWarned {
+			chownWarned = true // one line, not one per file
+			a.runLog(cmd.RunID, "warn", "could not restore file ownership (is the agent running as root?): "+err.Error())
+		}
+	}
 	for _, e := range entries {
 		if ctx.Err() != nil {
 			a.runLog(cmd.RunID, "info", fmt.Sprintf("cancelled after %d of %d files", done, len(entries)))
@@ -110,9 +120,13 @@ func (a *Agent) doRestore(ctx context.Context, cmd proto.Restore) (proto.RunStat
 		}
 		switch e.Type {
 		case "d":
+			_, statErr := os.Lstat(target)
 			if err := os.MkdirAll(target, os.FileMode(e.Mode)|0o700); err != nil {
 				a.runLog(cmd.RunID, "warn", target+": "+err.Error())
 				stats.FilesSkipped++
+			} else if statErr != nil || cmd.Overwrite {
+				os.Chmod(target, os.FileMode(e.Mode)|0o700) // MkdirAll is subject to the umask
+				restoreOwner(e, target)
 			}
 		case "l":
 			if _, err := os.Lstat(target); err == nil {
@@ -127,6 +141,8 @@ func (a *Agent) doRestore(ctx context.Context, cmd proto.Restore) (proto.RunStat
 			if err := os.Symlink(e.Target, target); err != nil {
 				a.runLog(cmd.RunID, "warn", target+": symlink: "+err.Error())
 				stats.FilesSkipped++
+			} else {
+				restoreOwner(e, target)
 			}
 		case "f":
 			n, err := a.restoreFile(ctx, e, target, cmd.Overwrite)
@@ -144,6 +160,7 @@ func (a *Agent) doRestore(ctx context.Context, cmd proto.Restore) (proto.RunStat
 				a.runLog(cmd.RunID, "warn", target+": exists, skipped (overwrite disabled)")
 				continue
 			}
+			restoreOwner(e, target)
 			done++
 			doneBytes += n
 			stats.FilesChanged++

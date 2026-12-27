@@ -408,7 +408,28 @@ func (s *Server) verifyKopiaSnapshot(ctx context.Context, agentID, id string) (p
 	}
 	sum := m.RootEntry.Summ
 	return proto.KopiaSnapshot{ID: id, Path: m.Source.Path, Root: m.RootEntry.Obj,
-		Files: sum.Files, Bytes: sum.Size, NumFailed: sum.NumFailed}, nil
+		Files: sum.Files, Bytes: sum.Size, NumFailed: sum.NumFailed,
+		Mode: m.RootEntry.Mode, UID: m.RootEntry.UID, GID: m.RootEntry.GID}, nil
+}
+
+// kopiaForOtherClient rewrites a snapshot's sources so a client other than
+// its owner can restore them. A client may only look up its own snapshots,
+// but can read any object it is given the ID of.
+func (s *Server) kopiaForOtherClient(ownerID string, ks []proto.KopiaSnapshot) error {
+	if s.kopia == nil {
+		return fmt.Errorf("kopia engine not enabled")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	for i := range ks {
+		v, err := s.verifyKopiaSnapshot(ctx, ownerID, ks[i].ID)
+		if err != nil {
+			return err
+		}
+		v.ID = v.Root
+		ks[i] = v
+	}
+	return nil
 }
 
 func validObjectID(id string) bool {
@@ -659,6 +680,12 @@ func (s *Server) kopiaEntries(key string) ([]proto.ManifestEntry, error) {
 	}
 	for _, sn := range snaps {
 		base := strings.TrimRight(strings.ReplaceAll(sn.Path, `\`, "/"), "/")
+		// Directory objects are "k…" ("I" marks a large, indirect one); a job
+		// path that is a single file (a database dump) has a plain object.
+		if !strings.HasPrefix(strings.TrimLeft(sn.Root, "I"), "k") {
+			out = append(out, proto.ManifestEntry{Type: "f", Path: base, Size: sn.Bytes, Hash: kopiaKeyPrefix + sn.Root})
+			continue
+		}
 		out = append(out, proto.ManifestEntry{Type: "d", Path: base})
 		if err := walk(sn.Root, base); err != nil {
 			return nil, err

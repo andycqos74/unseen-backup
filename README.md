@@ -174,7 +174,10 @@ Open a snapshot (client page → Snapshots → *Browse / restore*):
 
 - **Restore to client** — select files/folders (or nothing = everything),
   choose the original location or an alternate directory, with or without
-  overwrite. The server pushes the restore to the agent.
+  overwrite. The server pushes the restore to the agent. Pick another online
+  client to restore there instead, e.g. onto a replacement server (this
+  needs a target directory). File ownership and permissions are restored on
+  Linux/macOS when the agent runs as root.
 - **Download** — single files directly, or any selection as a **zip**,
   straight from the browser.
 

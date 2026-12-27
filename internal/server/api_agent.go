@@ -408,7 +408,7 @@ func (s *Server) handleSnapshotCommit(w http.ResponseWriter, r *http.Request, ag
 
 func (s *Server) handleManifestGet(w http.ResponseWriter, r *http.Request, agentID string) {
 	sn, err := s.store.GetSnapshot(r.PathValue("id"))
-	if err != nil || sn.AgentID != agentID {
+	if err != nil || (sn.AgentID != agentID && !s.store.RestoreRunning(agentID, sn.ID)) {
 		httpError(w, http.StatusNotFound, "snapshot not found")
 		return
 	}
