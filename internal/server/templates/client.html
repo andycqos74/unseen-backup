@@ -8,6 +8,55 @@
 </div>
 <p class="muted" id="agent-meta"></p>
 
+<div class="cards" id="health">
+  <div class="card">
+    <div class="label">Last backup</div>
+    <div class="stat-sm" id="h-run">–</div>
+    <div class="muted" id="h-run-sub"></div>
+  </div>
+  <div class="card">
+    <div class="label">Latest snapshot</div>
+    <div class="stat-sm" id="h-snap">–</div>
+    <div class="muted" id="h-snap-sub"></div>
+  </div>
+  <div class="card">
+    <div class="label">Backup jobs</div>
+    <div class="stat-sm" id="h-jobs">–</div>
+    <div class="muted" id="h-jobs-sub"></div>
+  </div>
+</div>
+
+<nav class="tabs">
+  <a href="#backups" data-tab="backups">Backups</a>
+  <a href="#remote-tools" data-tab="remote-tools">Remote tools</a>
+</nav>
+
+<section data-panel="backups">
+<div class="page-head">
+  <h2>Backup jobs</h2>
+  <a class="btn primary" id="new-job-link" href="#">＋ New job</a>
+</div>
+<p class="muted">Jobs can also be managed on the client itself via <code>backup-agent job</code> or by editing <code>agent.yaml</code> — changes sync both ways.</p>
+<table class="tbl" id="jobs-tbl">
+  <thead><tr><th>Job</th><th>Paths</th><th>Schedule</th><th>Origin</th><th>Enabled</th><th></th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<h2>Recent runs</h2>
+<table class="tbl" id="runs-tbl">
+  <thead><tr><th>Status</th><th>Job</th><th>Mode</th><th>Started</th><th>Duration</th><th>Error</th><th></th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<h2>Snapshots</h2>
+<table class="tbl" id="snaps-tbl">
+  <thead><tr><th>Created</th><th>Job</th><th>Mode</th><th>Files</th><th>Size</th><th></th></tr></thead>
+  <tbody></tbody>
+</table>
+
+</section>
+
+<section data-panel="remote-tools" hidden>
 <div id="remote" hidden>
   <div class="page-head">
     <h2>Remote access</h2>
@@ -25,12 +74,22 @@
 </div>
 
 <div class="page-head">
-  <h2>Backup jobs</h2>
-  <a class="btn primary" id="new-job-link" href="#">＋ New job</a>
+  <h2>Run a command</h2>
+  <span class="spacer"></span>
+  <select id="cmd-shell"></select>
 </div>
-<p class="muted">Jobs can also be managed on the client itself via <code>backup-agent job</code> or by editing <code>agent.yaml</code> — changes sync both ways.</p>
-<table class="tbl" id="jobs-tbl">
-  <thead><tr><th>Job</th><th>Paths</th><th>Schedule</th><th>Origin</th><th>Enabled</th><th></th></tr></thead>
+<p class="muted">Runs on the client in the background as the agent service
+  account (<b>LocalSystem</b> on Windows, <b>root</b> under systemd). Output is
+  shown here only. <span id="cmd-offline" class="muted" hidden>Client is
+  offline — commands can't be run right now.</span></p>
+<form id="cmd-form" class="cmd-bar">
+  <input type="text" id="cmd-input" placeholder="e.g. Get-Service, ipconfig /all, systemctl status" autocomplete="off">
+  <button class="btn primary" type="submit" id="cmd-run">Run</button>
+  <button class="btn danger" type="button" id="cmd-cancel" onclick="cancelCommand()" hidden>Cancel</button>
+</form>
+<pre id="cmd-output" class="code log" hidden></pre>
+<table class="tbl" id="cmds-tbl">
+  <thead><tr><th>Status</th><th>Shell</th><th>Command</th><th>Exit</th><th>When</th><th></th></tr></thead>
   <tbody></tbody>
 </table>
 
@@ -92,38 +151,6 @@
 </dialog>
 
 <div class="page-head">
-  <h2>Run a command</h2>
-  <span class="spacer"></span>
-  <select id="cmd-shell"></select>
-</div>
-<p class="muted">Runs on the client in the background as the agent service
-  account (<b>LocalSystem</b> on Windows, <b>root</b> under systemd). Output is
-  shown here only. <span id="cmd-offline" class="muted" hidden>Client is
-  offline — commands can't be run right now.</span></p>
-<form id="cmd-form" class="cmd-bar">
-  <input type="text" id="cmd-input" placeholder="e.g. Get-Service, ipconfig /all, systemctl status" autocomplete="off">
-  <button class="btn primary" type="submit" id="cmd-run">Run</button>
-  <button class="btn danger" type="button" id="cmd-cancel" onclick="cancelCommand()" hidden>Cancel</button>
-</form>
-<pre id="cmd-output" class="code log" hidden></pre>
-<table class="tbl" id="cmds-tbl">
-  <thead><tr><th>Status</th><th>Shell</th><th>Command</th><th>Exit</th><th>When</th><th></th></tr></thead>
-  <tbody></tbody>
-</table>
-
-<h2>Snapshots</h2>
-<table class="tbl" id="snaps-tbl">
-  <thead><tr><th>Created</th><th>Job</th><th>Mode</th><th>Files</th><th>Size</th><th></th></tr></thead>
-  <tbody></tbody>
-</table>
-
-<h2>Recent runs</h2>
-<table class="tbl" id="runs-tbl">
-  <thead><tr><th>Status</th><th>Job</th><th>Mode</th><th>Started</th><th>Duration</th><th>Error</th><th></th></tr></thead>
-  <tbody></tbody>
-</table>
-
-<div class="page-head">
   <h2>Scheduled tasks</h2>
   <span class="spacer"></span>
   <button class="btn" id="sched-load-btn" onclick="loadSched()">Load from client</button>
@@ -137,6 +164,8 @@
   <thead><tr><th>Task</th><th>State</th><th>Schedule</th><th>Next run</th><th>Last result</th><th></th></tr></thead>
   <tbody></tbody>
 </table>
+
+</section>
 
 <div id="sched-modal" class="sched-modal" hidden>
   <div class="sched-card">
@@ -238,6 +267,10 @@ async function load() {
     `${a.Hostname} · ${a.OS}/${a.Arch} · agent ${a.Version || '?'} · last seen ${fmtTime(a.LastSeen)} · id ${a.ID}`;
 
   const jobs = await api('GET', '/api/admin/jobs?agent=' + agentID);
+  const enabled = jobs.filter(j => j.enabled);
+  el('h-jobs').textContent = jobs.length ? `${enabled.length} of ${jobs.length} enabled` : 'No jobs yet';
+  el('h-jobs-sub').textContent = jobs.length
+    ? `${enabled.filter(j => j.schedule).length} on a schedule, ${enabled.filter(j => !j.schedule).length} manual` : '';
   jobNames = Object.fromEntries(jobs.map(j => [j.id, j.name]));
   fillRows('jobs-tbl', jobs.map(j => [
     `<a href="/jobs/${j.id}">${esc(j.name)}</a>`,
@@ -255,6 +288,10 @@ async function load() {
     `<a class="btn sm" href="/snapshots/${s.ID}">Browse / restore</a>
      <button class="btn sm danger" onclick="delSnap('${s.ID}')">Delete</button>`,
   ]), 'No snapshots yet.');
+  const latest = snaps[0];
+  el('h-snap').textContent = latest ? fmtTime(latest.CreatedAt) : 'None yet';
+  el('h-snap-sub').innerHTML = latest
+    ? `${latest.Files} files · ${fmtBytes(latest.Bytes)} · <a href="/snapshots/${latest.ID}">Browse / restore</a>` : '';
 
   const transfers = await api('GET', '/api/admin/transfers?agent=' + agentID);
   fillRows('transfers-tbl', transfers.map(t => {
@@ -299,6 +336,11 @@ async function load() {
     (r.Status === 'running' || r.Status === 'queued')
       ? `<button class="btn sm danger" onclick="cancelRun('${r.ID}')">Cancel</button>` : '',
   ]), 'No runs yet.');
+  const last = runs[0];
+  el('h-run').innerHTML = last
+    ? `${statusBadge(last.Status)} <a href="/runs/${last.ID}">${esc(last.job_name)}</a>` : 'No runs yet';
+  el('h-run-sub').textContent = last
+    ? fmtTime(last.CreatedAt) + (last.Error ? ' · ' + last.Error : '') : '';
 }
 async function runJob(id, mode) {
   try {
@@ -666,6 +708,15 @@ async function saveSched() {
     loadSched();
   } catch (err) { toast(err.message); }
 }
+
+// ---- tabs: backups vs remote tools, kept in the URL hash ----
+function showTab() {
+  const name = location.hash === '#remote-tools' ? 'remote-tools' : 'backups';
+  document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== name; });
+  document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('active', a.dataset.tab === name));
+}
+window.addEventListener('hashchange', showTab);
+showTab();
 
 loadRemote();
 load();
