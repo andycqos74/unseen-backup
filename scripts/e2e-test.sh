@@ -3,7 +3,8 @@
 # Exercises: setup, login, enrollment (fingerprint pin), server-side job
 # creation, remote "back up now" (full + incremental), client-side job
 # config sync (both directions), restore to alternate dir, zip download,
-# cancelling a run mid-flight, snapshot deletion and GC.
+# cancelling a run mid-flight, snapshot deletion and GC, and restoring one
+# client's snapshots onto another (file ownership is checked when run as root).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -32,7 +33,7 @@ HDR=(-H 'X-Requested-With: fetch' -H 'Content-Type: application/json')
 PASS_COUNT=0
 
 cleanup() {
-    kill "${AGENT_PID:-0}" "${SERVER_PID:-0}" 2>/dev/null || true
+    kill "${AGENT2_PID:-0}" "${AGENT_PID:-0}" "${SERVER_PID:-0}" 2>/dev/null || true
     rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -421,6 +422,63 @@ assert big and z.read(big[0]) == open('$FIX/sub/big.bin','rb').read(), z.namelis
     capi GET "/api/admin/snapshots?agent=$AGENT_ID" | jq -e --arg id "$KSNAP" 'map(select(.ID == $id)) | length == 0' >/dev/null || fail "kopia snapshot not deleted"
     pass "kopia snapshot deleted from the GUI"
 fi
+
+say "Restore onto a different client"
+TOKEN2=$(capi POST /api/admin/tokens '{"note":"e2e-2"}' | jq -r .token)
+"$WORK/backup-agent" enroll --server "$AGENT_BASE" --token "$TOKEN2" --fingerprint "$FP" \
+    --name e2e-other --state-dir "$WORK/agent2-state" || fail "enroll second client"
+AGENT2_ID=$(jq -r .agent_id "$WORK/agent2-state/creds.json")
+"$WORK/backup-agent" run --state-dir "$WORK/agent2-state" \
+    --config "$WORK/agent2-state/agent.yaml" >"$WORK/agent2.log" 2>&1 &
+AGENT2_PID=$!
+agent2_online() { capi GET /api/admin/agents | jq -e --arg id "$AGENT2_ID" 'any(.[]; .ID == $id and .online)' >/dev/null; }
+wait_for 15 "second agent to come online" agent2_online
+OWNED="$WORK/owned"
+mkdir -p "$OWNED/sub"; echo db > "$OWNED/db.sqlite"; echo key > "$OWNED/sub/key"; ln -s db.sqlite "$OWNED/link"
+chmod 770 "$OWNED/sub"; chmod 600 "$OWNED/sub/key"; chmod 700 "$OWNED"
+[ "$(id -u)" != 0 ] || chown -hR 1234:2345 "$OWNED"
+listing() { (cd "$1" && find . -printf '%P %y %U:%G %m\n' | sort); }
+cross_restore() { # cross_restore ENGINE
+    local job run snap out="$WORK/cross-$1"
+    job=$(capi POST /api/admin/jobs "{\"agent_id\":\"$AGENT_ID\",\"name\":\"cross-$1\",\"engine\":\"$2\",\"paths\":[\"$OWNED\"],\"enabled\":true}" | jq -r .id)
+    run=$(capi POST "/api/admin/jobs/$job/run" '{"mode":"full"}' | jq -r .run_id)
+    wait_for 120 "$1 backup" run_finished "$run"
+    snap=$(capi GET "/api/admin/runs/$run" | jq -r .run.SnapshotID)
+    capi POST "/api/admin/snapshots/$snap/restore" "{\"agent_id\":\"$AGENT2_ID\"}" | jq -e .error >/dev/null \
+        || fail "$1: restore to another client's original paths accepted"
+    run=$(capi POST "/api/admin/snapshots/$snap/restore" "{\"agent_id\":\"$AGENT2_ID\",\"target_dir\":\"$out\"}" | jq -r .run_id)
+    wait_for 60 "$1 cross-client restore" run_finished "$run"
+    [ "$(run_status "$run")" = success ] || { tail -20 "$WORK/agent2.log"; fail "$1 cross-client restore: $(capi GET /api/admin/runs/$run)"; }
+    [ "$(capi GET "/api/admin/runs/$run" | jq -r .run.AgentID)" = "$AGENT2_ID" ] || fail "$1: restore ran on the wrong client"
+    diff <(listing "$OWNED") <(listing "$out$OWNED") || fail "$1: owner or permissions differ"
+    diff -r --no-dereference "$OWNED" "$out$OWNED" || fail "$1: content differs"
+    run=$(capi POST "/api/admin/snapshots/$snap/restore" "{\"agent_id\":\"$AGENT2_ID\",\"target_dir\":\"$out-sel\",\"paths\":[\"${OWNED#/}/sub\"]}" | jq -r .run_id)
+    wait_for 60 "$1 selective cross-client restore" run_finished "$run"
+    diff <(listing "$OWNED/sub") <(listing "$out-sel$OWNED/sub") || fail "$1: selected folder differs"
+    [ ! -e "$out-sel$OWNED/db.sqlite" ] || fail "$1: restored more than was selected"
+    pass "$1: another client restored it with content, owner and permissions intact"
+}
+cross_restore built-in ""
+if [ -n "${KOPIA_BIN:-}" ]; then
+    kopia_conn2() { [ -f "$WORK/agent2-state/kopia/conn.json" ] && [ -f "$WORK/agent-state/kopia/conn.json" ]; }
+    wait_for 30 "Kopia connection settings" kopia_conn2
+    cross_restore kopia kopia
+
+    # A job path that is one file, as database dump jobs use.
+    FJOB=$(capi POST /api/admin/jobs "{\"agent_id\":\"$AGENT_ID\",\"name\":\"one-file\",\"engine\":\"kopia\",\"paths\":[\"$OWNED/sub/key\"],\"enabled\":true}" | jq -r .id)
+    FRUN=$(capi POST "/api/admin/jobs/$FJOB/run" '{"mode":"full"}' | jq -r .run_id)
+    wait_for 60 "single-file kopia backup" run_finished "$FRUN"
+    FSNAP=$(capi GET "/api/admin/runs/$FRUN" | jq -r .run.SnapshotID)
+    capi GET "/api/admin/snapshots/$FSNAP/tree?path=${OWNED#/}/sub" | jq -e 'map(.name) == ["key"]' >/dev/null || fail "single-file snapshot can't be browsed"
+    curl -ksS -b "$JAR" "$BASE/api/admin/snapshots/$FSNAP/download?path=${OWNED#/}/sub/key" | cmp - "$OWNED/sub/key" || fail "single-file download differs"
+    FRUN=$(capi POST "/api/admin/snapshots/$FSNAP/restore" "{\"agent_id\":\"$AGENT2_ID\",\"target_dir\":\"$WORK/one-file\"}" | jq -r .run_id)
+    wait_for 60 "single-file restore" run_finished "$FRUN"
+    [ "$(stat -c '%U:%G %a' "$OWNED/sub/key")" = "$(stat -c '%U:%G %a' "$WORK/one-file$OWNED/sub/key")" ] \
+        && cmp "$OWNED/sub/key" "$WORK/one-file$OWNED/sub/key" || fail "single-file restore: $(capi GET /api/admin/runs/$FRUN)"
+    pass "kopia: single-file snapshot browses, downloads and restores"
+fi
+kill "$AGENT2_PID"; wait "$AGENT2_PID" 2>/dev/null || true
+capi DELETE "/api/admin/agents/$AGENT2_ID" >/dev/null
 
 say "Snapshot deletion + GC"
 capi DELETE "/api/admin/snapshots/$SNAP1" | jq -e .ok >/dev/null || fail "snapshot delete"

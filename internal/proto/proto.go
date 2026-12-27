@@ -204,6 +204,11 @@ type KopiaSnapshot struct {
 	Files     int64  `json:"files"`
 	Bytes     int64  `json:"bytes"`
 	NumFailed int64  `json:"num_failed"`
+	// Permissions (octal) and owner of the root itself: Kopia leaves these
+	// out when restoring by object ID.
+	Mode string `json:"mode,omitempty"`
+	UID  uint32 `json:"uid,omitempty"`
+	GID  uint32 `json:"gid,omitempty"`
 }
 
 // KopiaCommit records a Kopia run's snapshots on the server
@@ -466,6 +471,8 @@ type ManifestEntry struct {
 	Mtime  int64  `json:"mt,omitempty"` // unix nanoseconds
 	Hash   string `json:"h,omitempty"`  // sha256 hex of file content
 	Target string `json:"lt,omitempty"` // symlink target
+	UID    uint32 `json:"u,omitempty"`  // owner; 0/0 also means "not recorded"
+	GID    uint32 `json:"g,omitempty"`
 }
 
 // EnrollRequest is POSTed by a new agent with a one-time token.

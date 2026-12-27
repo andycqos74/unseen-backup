@@ -187,12 +187,16 @@ func (s *Server) sendRunBackup(runID string, job proto.Job, mode string) {
 	}
 }
 
-// startRestore dispatches a restore to the agent (requires it online).
-func (s *Server) startRestore(sn *store.Snapshot, paths []string, targetDir string, overwrite bool) (string, error) {
-	if !s.hub.Online(sn.AgentID) {
+// startRestore dispatches a restore to agentID (requires it online): the
+// client the snapshot came from, or another one.
+func (s *Server) startRestore(sn *store.Snapshot, agentID string, paths []string, targetDir string, overwrite bool) (string, error) {
+	if agentID != sn.AgentID && targetDir == "" {
+		return "", fmt.Errorf("a target directory is required when restoring to a different client")
+	}
+	if !s.hub.Online(agentID) {
 		return "", fmt.Errorf("agent is offline")
 	}
-	runID, err := s.store.CreateRun(sn.JobID, sn.AgentID, proto.ModeRestore, proto.RunRunning)
+	runID, err := s.store.CreateRestoreRun(sn.JobID, agentID, sn.ID)
 	if err != nil {
 		return "", err
 	}
@@ -204,8 +208,14 @@ func (s *Server) startRestore(sn *store.Snapshot, paths []string, targetDir stri
 			s.store.FinishRun(runID, proto.RunError, "", "bad Kopia snapshot record", proto.RunStats{})
 			return "", err
 		}
+		if agentID != sn.AgentID {
+			if err := s.kopiaForOtherClient(sn.AgentID, msg.Kopia); err != nil {
+				s.store.FinishRun(runID, proto.RunError, "", err.Error(), proto.RunStats{})
+				return "", err
+			}
+		}
 	}
-	ok := s.hub.Send(sn.AgentID, proto.MsgRestore, msg)
+	ok := s.hub.Send(agentID, proto.MsgRestore, msg)
 	if !ok {
 		s.store.FinishRun(runID, proto.RunError, "", "failed to dispatch to agent", proto.RunStats{})
 		return "", fmt.Errorf("failed to dispatch to agent")

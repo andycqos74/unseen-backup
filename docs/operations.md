@@ -151,7 +151,7 @@ Typical jobs:
   and back up the dump path.
 
 Because `/host` is read-only, restores on containerized agents must target
-a writable directory (e.g. a volume you mount read-write), or run the
+a writable directory (`/restore` in the shipped compose files), or run the
 native agent instead.
 
 ## Troubleshooting

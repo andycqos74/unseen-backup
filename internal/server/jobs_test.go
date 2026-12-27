@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
 
 	"centralbackup/internal/proto"
+	"centralbackup/internal/server/store"
 )
 
 // newTestHubConn spins up a tiny websocket server backed by hub h, dials
@@ -136,5 +138,52 @@ func TestCancelRunUnknown(t *testing.T) {
 	s := testServer(t)
 	if err := s.cancelRun("does-not-exist"); err == nil {
 		t.Fatal("expected error cancelling an unknown run")
+	}
+}
+
+// Another client may read a snapshot's manifest only while the server has it
+// restoring that snapshot, and never onto its original paths.
+func TestRestoreToOtherClient(t *testing.T) {
+	s := testServer(t)
+	owner, _, _ := s.store.CreateAgent("owner", proto.EnrollRequest{Hostname: "h"})
+	other, _, _ := s.store.CreateAgent("other", proto.EnrollRequest{Hostname: "h2"})
+	if _, err := s.backend().Put("manifests/m1", strings.NewReader("manifest")); err != nil {
+		t.Fatal(err)
+	}
+	sn := store.Snapshot{ID: "s1", Backend: s.backendKey(), JobID: "j1", AgentID: owner, ManifestKey: "manifests/m1"}
+	if err := s.store.CreateSnapshot(sn); err != nil {
+		t.Fatal(err)
+	}
+	get := func(agentID string) int {
+		r := httptest.NewRequest("GET", "/api/agent/manifests/s1", nil)
+		r.SetPathValue("id", "s1")
+		w := httptest.NewRecorder()
+		s.handleManifestGet(w, r, agentID)
+		return w.Code
+	}
+	if c := get(other); c != 404 {
+		t.Fatalf("before any restore the other client got %d, want 404", c)
+	}
+	newTestHubConn(t, s.hub, other)
+	waitFor(t, func() bool { return s.hub.Online(other) })
+	if _, err := s.startRestore(&sn, other, nil, "", false); err == nil {
+		t.Fatal("restore to another client's original paths was accepted")
+	}
+	runID, err := s.startRestore(&sn, other, nil, "/restore", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run, _ := s.store.GetRun(runID); run.AgentID != other {
+		t.Errorf("run recorded against %q, want the target client", run.AgentID)
+	}
+	if c := get(other); c != 200 {
+		t.Errorf("during the restore the target got %d, want 200", c)
+	}
+	s.store.FinishRun(runID, proto.RunSuccess, "", "", proto.RunStats{})
+	if c := get(other); c != 404 {
+		t.Errorf("after the restore the target got %d, want 404", c)
+	}
+	if c := get(owner); c != 200 {
+		t.Errorf("owner got %d, want 200", c)
 	}
 }

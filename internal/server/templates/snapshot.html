@@ -15,7 +15,8 @@
   <h2>Restore to client</h2>
   <p class="muted" id="restore-what"></p>
   <form id="restore-form">
-    <label>Target directory on client (empty = restore to original location)
+    <label>Client <select name="agent"></select></label>
+    <label>Target directory on client (<span id="target-hint"></span>)
       <input name="target" placeholder="/tmp/restore or D:\restore"></label>
     <label class="check"><input name="overwrite" type="checkbox"> Overwrite existing files</label>
     <div class="row">
@@ -34,7 +35,20 @@ function selectionPaths() { return [...selected]; }
 async function loadMeta() {
   const snaps = await api('GET', '/api/admin/snapshots');
   const s = snaps.find(x => x.ID === snapID);
+  if (s) await loadClients(s.AgentID);
   if (s) el('snap-meta').textContent = `· ${s.Mode} · ${fmtTime(s.CreatedAt)} · ${s.Files} files · ${fmtBytes(s.Bytes)}`;
+}
+async function loadClients(ownID) {
+  const sel = el('restore-form').agent;
+  const agents = (await api('GET', '/api/admin/agents')).filter(a => a.online || a.ID === ownID);
+  sel.innerHTML = agents.map(a =>
+    `<option value="${esc(a.ID)}" ${a.ID === ownID ? 'selected' : ''}>${esc(a.Name)}${a.ID === ownID ? ' (backed up from here)' : ''}</option>`).join('');
+  sel.onchange = () => {
+    const other = sel.value !== ownID;
+    el('restore-form').target.required = other;
+    el('target-hint').textContent = other ? 'required for a different client' : 'empty = restore to original location';
+  };
+  sel.onchange();
 }
 async function loadTree(path) {
   curPath = path;
@@ -74,7 +88,7 @@ document.getElementById('restore-form').addEventListener('submit', async (e) => 
   const f = e.target;
   try {
     const res = await api('POST', `/api/admin/snapshots/${snapID}/restore`, {
-      paths: selectionPaths(), target_dir: f.target.value.trim(), overwrite: f.overwrite.checked,
+      paths: selectionPaths(), target_dir: f.target.value.trim(), overwrite: f.overwrite.checked, agent_id: f.agent.value,
     });
     el('restore-dlg').close();
     location.href = '/runs/' + res.run_id;

@@ -115,6 +115,9 @@ type Snapshot struct {
 	Incomplete string            `json:"incomplete"`
 	RootEntry  struct {
 		Obj  string  `json:"obj"`
+		Mode string  `json:"mode"`
+		UID  uint32  `json:"uid"`
+		GID  uint32  `json:"gid"`
 		Summ Summary `json:"summ"`
 	} `json:"rootEntry"`
 }

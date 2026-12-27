@@ -83,6 +83,14 @@ delete a task.
 - First run: the `/setup` page creates the admin account; it is disabled
   as soon as one user exists.
 
+## Restoring to another client
+
+Clients can only read their own snapshot listings. Restoring a snapshot onto
+a different client is an admin action: the target may read that one manifest
+only while the restore runs. For Kopia snapshots the server gives the target
+the root object ID, which stays readable to it afterwards. Only restore onto
+clients you would trust with the data.
+
 ## Data integrity
 
 - Every file blob is verified against its SHA-256 on **upload** (server

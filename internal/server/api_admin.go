@@ -527,12 +527,16 @@ func (s *Server) handleSnapshotRestore(w http.ResponseWriter, r *http.Request) {
 		Paths     []string `json:"paths"`
 		TargetDir string   `json:"target_dir"`
 		Overwrite bool     `json:"overwrite"`
+		AgentID   string   `json:"agent_id"` // client to restore onto; empty = the snapshot's own
 	}](r)
 	if err != nil {
 		httpError(w, http.StatusBadRequest, "bad request body")
 		return
 	}
-	runID, err := s.startRestore(sn, req.Paths, req.TargetDir, req.Overwrite)
+	if req.AgentID == "" {
+		req.AgentID = sn.AgentID
+	}
+	runID, err := s.startRestore(sn, req.AgentID, req.Paths, strings.TrimSpace(req.TargetDir), req.Overwrite)
 	if err != nil {
 		httpError(w, http.StatusConflict, err.Error())
 		return

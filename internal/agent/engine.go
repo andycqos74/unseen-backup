@@ -173,6 +173,7 @@ func (a *Agent) scan(ctx context.Context, cmd proto.RunBackup, prev map[string]p
 				Mode:  uint32(info.Mode().Perm()),
 				Mtime: info.ModTime().UnixNano(),
 			}
+			e.UID, e.GID = fileOwner(info)
 			switch {
 			case info.Mode()&fs.ModeSymlink != 0:
 				target, err := os.Readlink(path)

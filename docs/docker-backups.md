@@ -245,9 +245,17 @@ post_hook: docker start <container>
 
 - **Files:** browse a snapshot and download, or restore to a writable
   directory. Because `/host` is mounted **read-only**, the agent can't write
-  back into the host through it — restore to a download or a separate
-  read-write path, or use the native (non-container) agent for a full
+  back into the host through it — restore to `/restore` (the compose file
+  mounts it read-write), or use the native (non-container) agent for a full
   in-place restore.
+- **Onto a different Docker host:** enroll the new host, then pick it under
+  *Client* in the restore dialog with a target such as `/restore/myapp`. The
+  original path is recreated below it, so a volume lands in
+  `/restore/myapp/host/var/lib/docker/volumes/<vol>/_data`. Stop the app and
+  copy the contents into the new, empty volume with
+  `cp -a <that folder>/. /var/lib/docker/volumes/<new vol>/_data/`.
+- **Ownership:** snapshots made by the built-in engine before this was
+  recorded restore as root; run a new backup first, or `chown` afterwards.
 - **MySQL dump:** replay it into the database:
   ```bash
   docker exec -i mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < mysql-all.sql

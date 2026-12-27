@@ -260,3 +260,6 @@ func readBackupDir(path string) ([]backupFileInfo, error) {
 	}
 	return out, nil
 }
+
+// fileOwner: Windows has no numeric owner to record.
+func fileOwner(os.FileInfo) (uid, gid uint32) { return 0, 0 }
