@@ -459,8 +459,11 @@ real-world deployment:
 
 ### Docker host
 
-Build the agent image once from the repo, then run it with the host
-filesystem mounted read-only under `/host`:
+Run the *Docker host* command from **Clients → Enroll new client**. It pulls
+the published agent image (amd64), mounts the host filesystem read-only under
+`/host`, and mounts `/restore` read-write as a restore target.
+
+To build the image yourself instead, from a clone of the repo:
 
 ```bash
 docker compose -f deploy/agent-docker-compose.yml build

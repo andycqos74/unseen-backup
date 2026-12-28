@@ -13,9 +13,11 @@ by hand, and what each recipe is doing.
 
 ---
 
-## 1. Build the agent image
+## 1. Build the agent image (optional)
 
-On the Docker host, from a clone of this repo:
+The *Docker host* command in the GUI (**Clients → Enroll new client**) pulls
+the published amd64 image and enrolls the host in one step: run it and skip to
+section 3. To build the image yourself instead, from a clone of this repo:
 
 ```bash
 docker compose -f deploy/agent-docker-compose.yml build
