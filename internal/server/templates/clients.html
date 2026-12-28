@@ -130,12 +130,13 @@ if ($PSVersionTable.PSVersion.Major -ge 6) { $iwrArgs.SkipCertificateCheck = $tr
 iwr @iwrArgs -Uri ${base}/static/install-agent.ps1 -OutFile $env:TEMP\\install-agent.ps1
 & $env:TEMP\\install-agent.ps1 -Server ${base} -Token ${t.token} -Fingerprint ${t.fingerprint}`;
   el('cmd-docker').textContent =
-    `# build the agent image once from this repo, then:
-docker run -d --name backup-agent --restart unless-stopped \\
+    `docker run -d --name backup-agent --restart unless-stopped \\
   -v backup-agent-data:/var/lib/backup-agent \\
-  -v /:/host:ro -v /var/run/docker.sock:/var/run/docker.sock \\
+  -v /:/host:ro -v /restore:/restore \\
+  -v /var/run/docker.sock:/var/run/docker.sock \\
   -e CB_SERVER=${base} -e CB_TOKEN=${t.token} -e CB_FINGERPRINT=${t.fingerprint} \\
-  unseen-backup/agent`;
+  -e CB_NAME="$(hostname)" \\
+  ghcr.io/andycqos74/unseen-backup-agent:main`;
   // The installer downloads mint their own token, so they don't consume
   // the one shown above — the admin can use either route.
   el('dl-win').href = '/api/admin/installer?platform=windows-amd64';
